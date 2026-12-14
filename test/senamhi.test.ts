@@ -51,6 +51,61 @@ describe("leerLista", () => {
   });
 });
 
+describe("leerLista: tabla llenada con JavaScript (desde diciembre de 2026)", () => {
+  const AHORA = Date.parse("2026-12-13T21:00:00-05:00");
+  const leer = async (de = "", a = "") => {
+    const html = await fx("lista-js.html");
+    expect(html).toContain(de); // que el reemplazo de la prueba sí ocurra
+    return leerLista(html.replace(de, a), AHORA);
+  };
+
+  test("mismos campos que la tabla HTML", async () => {
+    const { avisos, descartadas } = await leer();
+    expect(descartadas).toBe(0);
+    expect(activos(avisos, AHORA).map((a) => [a.numero, a.estado_fuente, a.nivel])).toEqual([
+      [518, "emitido", 3],
+      [517, "emitido", 4],
+      [516, "emitido", 4],
+      [515, "emitido", 4],
+      [514, "vigente", 2],
+      [513, "vigente", 2],
+      [512, "vigente", 3],
+      [511, "vigente", 3],
+      [510, "vigente", 4],
+      [509, "vigente", 4],
+      [508, "vigente", 4],
+    ]);
+    expect(avisos.find((a) => a.numero === 510)).toEqual({
+      numero: 510,
+      anio: 2026,
+      id_web: 29441,
+      titulo: "PRECIPITACIONES EN LA COSTA NORTE Y SIERRA NORTE Y CENTRO",
+      emision: "2026-12-10",
+      inicio: "2026-12-12",
+      fin: "2026-12-14",
+      duracion_horas: 72,
+      nivel: 4,
+      color: "rojo",
+      estado_fuente: "vigente",
+      url: "https://www.senamhi.gob.pe/?p=aviso-meteorologico-detalle&a=2026&b=29441&c=00&d=SENA",
+    });
+    expect(avisos.at(-1)).toMatchObject({ anio: 2025, estado_fuente: null });
+  });
+
+  test("cualquier cambio de forma falla: nunca una lista vacía o incompleta", async () => {
+    await expect(leer("AVMET_FILAS", "OTRA")).rejects.toThrow(/no se encontró AVMET_FILAS/);
+    await expect(leer("AVMET_NIVELES", "OTRA")).rejects.toThrow(/no se encontró AVMET_NIVELES/);
+    await expect(leer('[["e"', '[[e"')).rejects.toThrow(/No se pudo leer AVMET_FILAS/);
+    await expect(leer('["v","29441",', '["v",')).rejects.toThrow(/cambiaron de forma/);
+    await expect(leer('["v","29441"', '["x","29441"')).rejects.toThrow(/Estado de aviso desconocido/);
+    await expect(leer('"2026-12-12","2026-12-14",72,4]', '"12/12/2026","2026-12-14",72,4]')).rejects.toThrow(
+      /Fila de aviso ilegible/,
+    );
+    await expect(leer('"2026-12-14",72,4]', '"2026-12-14",72,5]')).rejects.toThrow(/Fila de aviso ilegible/);
+    expect(() => leerLista("<table></table>", AHORA)).toThrow(/No se encontró la tabla/);
+  });
+});
+
 describe("activos", () => {
   test("emitidos y no terminados en el día del momento (hora de Lima)", async () => {
     const { avisos } = leerLista(await fx("lista.html"), MOMENTO);

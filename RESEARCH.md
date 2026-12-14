@@ -12,6 +12,7 @@ Cómo publica el SENAMHI sus avisos, verificado el 17 de octubre de 2026.
 - La columna Nro. marca `(emitido)` (aún no empieza) o `(vigente)`; los vencidos no llevan marca. avisos-pe decide por fechas, no por esa marca.
 - Nivel: AMARILLO, NARANJA o ROJO (el máximo del aviso).
 - Todas las filas son de la sede nacional (`c=00&d=SENA`).
+- **Cambio de formato (visto el 13 de diciembre de 2026):** el `<tbody>` llega vacío y el navegador llena la tabla con una variable de un `<script>`, `AVMET_FILAS`: `[marca, id_web, año, título, número, emisión, inicio, fin, horas, nivel]`, con marca `"v"` (vigente), `"e"` (emitido) o `""`. `AVMET_NIVELES` traduce el nivel a su etiqueta (`"4"` → ROJO). avisos-pe lee ambos formatos. La lista ahora trae solo 2025 y 2026 (987 filas). En la página de detalle, cada pestaña pasó de `tabs-{numero}{anio}` a `tabs-{id_web}`.
 
 ### Zonas (GeoServer WFS)
 
