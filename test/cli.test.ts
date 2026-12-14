@@ -27,6 +27,9 @@ beforeAll(() => {
       if (u.pathname.startsWith("/caido")) return new Response("error", { status: 500 });
       if (u.pathname.startsWith("/vacio")) return new Response("<html><body>mantenimiento</body></html>");
       const p = u.searchParams.get("p");
+      // Formato de diciembre de 2026: tabla llenada con JavaScript y pestañas por id_web.
+      if (u.pathname.startsWith("/nuevo"))
+        return archivo(p === "aviso-meteorologico" ? "lista-js.html" : "detalle-js.html");
       if (u.pathname === "/" && p === "aviso-meteorologico") return archivo("lista.html");
       if (u.pathname === "/" && p === "aviso-meteorologico-detalle") return archivo("detalle.html");
       if (u.pathname === "/main.php" && p === "aviso-activacion-quebrada") return archivo("quebradas.html");
@@ -152,6 +155,13 @@ describe("vigentes y aviso", () => {
     const { json } = await correr(["aviso", "419", "--anio", "2026"]);
     expect(json.aviso.descripcion).toStartWith("El SENAMHI informa");
     expect(json.aviso.dias[0].provincias[0]).toMatchObject({ ubigeo: expect.stringMatching(/^\d{4}$/) });
+  });
+  test("formato de diciembre de 2026: lista y descripción", async () => {
+    const { code, json } = await correr(["aviso", "510", "--anio", "2026"], { web: "/nuevo" });
+    expect([code, json.aviso.color_aviso]).toEqual([0, "rojo"]);
+    expect(json.aviso.descripcion).toStartWith(
+      "El SENAMHI informa que, desde el sábado 12 al lunes 14 de diciembre, continuarán las precipitaciones",
+    );
   });
   test("aviso inexistente → NO_ENCONTRADO", async () => {
     expect((await correr(["aviso", "999", "--anio", "2026"])).json.code).toBe("NO_ENCONTRADO");

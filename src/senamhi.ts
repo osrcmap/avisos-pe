@@ -73,6 +73,60 @@ export const AvisoListado = z.object({
 });
 export type AvisoListado = z.infer<typeof AvisoListado>;
 
+type Fila = { celdas: string[]; href: string };
+
+/** `var NOMBRE = <json>;` en una línea de un <script> de la página. */
+function variableJs(html: string, nombre: string): unknown {
+  const m = new RegExp(`\\bvar ${nombre}\\s*=\\s*(.+?);?[ \\t\\r]*$`, "m").exec(html);
+  if (!m) throw fallo("FORMATO_INESPERADO", `La tabla de avisos está vacía y no se encontró ${nombre}.`);
+  try {
+    return JSON.parse(m[1]);
+  } catch (e) {
+    throw fallo("FORMATO_INESPERADO", `No se pudo leer ${nombre} en la página de avisos.`, e);
+  }
+}
+
+// [marca, id_web, año, título, número, emisión, inicio, fin, horas, nivel]; lo demás lo valida AvisoListado.
+const FilasJs = z.array(z.array(z.union([z.string(), z.number(), z.null()])).length(10));
+const NivelesJs = z.record(z.string(), z.object({ etiqueta: z.string() }));
+const MARCAS: Record<string, string> = { v: "(vigente)", e: "(emitido)", "": "" };
+
+/**
+ * Desde diciembre de 2026 la tabla llega vacía y la llena el navegador con AVMET_FILAS:
+ * se arman las mismas celdas que dibuja la página.
+ */
+function filasDeJs(html: string): Fila[] {
+  const filas = FilasJs.safeParse(variableJs(html, "AVMET_FILAS"));
+  const niveles = NivelesJs.safeParse(variableJs(html, "AVMET_NIVELES"));
+  if (!filas.success || !niveles.success) {
+    throw fallo(
+      "FORMATO_INESPERADO",
+      "Los datos de la tabla de avisos cambiaron de forma.",
+      filas.error ?? niveles.error,
+    );
+  }
+  return filas.data.map((f) => {
+    const [marca, id, anio, titulo, numero, emision, inicio, fin, horas, nivel] = f.map((v) =>
+      String(v ?? ""),
+    );
+    if (MARCAS[marca] === undefined) {
+      throw fallo("FORMATO_INESPERADO", `Estado de aviso desconocido: ${JSON.stringify(f)}.`);
+    }
+    return {
+      celdas: [
+        titulo.replace(/\s+/g, " ").trim(),
+        `${numero} ${MARCAS[marca]}`,
+        emision,
+        inicio,
+        fin,
+        horas,
+        niveles.data[nivel]?.etiqueta ?? `nivel ${nivel}`,
+      ],
+      href: `?${new URLSearchParams({ a: anio, b: id })}`,
+    };
+  });
+}
+
 /**
  * Lee la tabla de avisos. Es estricta con lo reciente: si una fila de este año o
  * marcada como emitida/vigente no se puede leer, falla (no queremos perder un aviso).
@@ -92,14 +146,19 @@ export function leerLista(html: string, ahora = Date.now()): { avisos: AvisoList
   if (!tabla) throw fallo("FORMATO_INESPERADO", "No se encontró la tabla de avisos meteorológicos.");
 
   const anioActual = Number(fechaLima(ahora).slice(0, 4));
+  const enHtml = $(tabla)
+    .find("tbody tr")
+    .toArray()
+    .map((tr) => ({
+      celdas: $(tr)
+        .find("td")
+        .toArray()
+        .map((td) => $(td).text().replace(/\s+/g, " ").trim()),
+      href: $(tr).find("a").attr("href") ?? "",
+    }));
   const avisos: AvisoListado[] = [];
   let descartadas = 0;
-  for (const tr of $(tabla).find("tbody tr").toArray()) {
-    const celdas = $(tr)
-      .find("td")
-      .toArray()
-      .map((td) => $(td).text().replace(/\s+/g, " ").trim());
-    const href = $(tr).find("a").attr("href") ?? "";
+  for (const { celdas, href } of enHtml.length ? enHtml : filasDeJs(html)) {
     const q = new URLSearchParams(href.split("?")[1] ?? "");
     const nro = /^(\d+)\s*(?:\((emitido|vigente)\))?/i.exec(celdas[1] ?? "");
     const color = (celdas[6] ?? "").toUpperCase();
@@ -228,14 +287,15 @@ export function leerDescripciones(html: string): Map<string, string> {
       .toArray()
       .map((e) => $(e).clone().children().remove().end().text().replace(/\s+/g, " ").trim())
       .find((t) => t.length > 40);
-    if (texto) out.set(id.slice(5), texto); // clave: `${numero}${anio}`
+    if (texto) out.set(id.slice(5), texto); // clave: id_web (antes de diciembre de 2026, `${numero}${anio}`)
   });
   return out;
 }
 
 export async function descripcion(a: AvisoListado, o: OpcionesHttp): Promise<string | null> {
   const r = await pedir(a.url, o);
-  return leerDescripciones(r.cuerpo).get(`${a.numero}${a.anio}`) ?? null;
+  const d = leerDescripciones(r.cuerpo);
+  return d.get(String(a.id_web)) ?? d.get(`${a.numero}${a.anio}`) ?? null;
 }
 
 // ---------- Aviso de activación de quebradas ----------
